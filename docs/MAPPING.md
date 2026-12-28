@@ -427,10 +427,10 @@ synthesized fields, since FHIR has no equivalent:
 | HL7v2 field         | Value                                                       | Notes                                                                                                                                                                                                          |
 | ------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MSH-2`             | `^~\&`                                                      | Standard encoding characters                                                                                                                                                                                   |
-| `MSH-3`–`MSH-6`     | `FHIR-TRANSLATOR` / `HL7FHIR` / `HIS` / `HOSP`              | Synthetic sending/receiving application+facility                                                                                                                                                               |
-| `MSH-7`             | Current UTC timestamp                                       | Message creation time                                                                                                                                                                                          |
-| `MSH-9`             | `ADT^A01`, `A05`, or `A11`                                  | Inverse of the forward table's status row: `planned`→`A05`, `entered-in-error`→`A11`, anything else→`A01` (no signal in a bare Patient/Encounter to distinguish `A01`/`A02`/`A06`/`A08`/`A09` from each other) |
-| `MSH-10`            | Generated control ID (`TRX<timestamp><counter>`)            |                                                                                                                                                                                                                |
+| `MSH-3`–`MSH-6`     | `MessageHeader` names, else `FHIR-TRANSLATOR` / `HL7FHIR` / `HIS` / `HOSP`              | Synthetic sending/receiving application+facility                                                                                                                                                               |
+| `MSH-7`             | `Bundle.timestamp` in ADT, else the current UTC time                                       | Message creation time                                                                                                                                                                                          |
+| `MSH-9`             | `MessageHeader.eventCoding` when it names an ADT patient event, else `ADT^A01`, `A05`, or `A11`                                  | Inverse of the forward table's status row: `planned`→`A05`, `entered-in-error`→`A11`, anything else→`A01` (no signal in a bare Patient/Encounter to distinguish `A01`/`A02`/`A06`/`A08`/`A09` from each other) |
+| `MSH-10`            | `Bundle.identifier.value` in ADT, else generated (`TRX<timestamp><counter>`)            |                                                                                                                                                                                                                |
 | `MSH-11` / `MSH-12` | `P` / `2.5`                                                 | Processing ID, version ID                                                                                                                                                                                      |
 | `EVN-1`             | Same trigger as `MSH-9`                                     | e.g. `A05` if `Encounter.status` was `planned`                                                                                                                                                                 |
 | `EVN-2`             | `Encounter.period.start` if present, else current timestamp |                                                                                                                                                                                                                |
@@ -2535,3 +2535,13 @@ Once direction is `fhirToHl7`:
 As with HL7 detection, `supported: false` (e.g. `resourceTypes: ["Practitioner"]`, which
 matches none of the three rules) is the signal to check _before_ calling
 `translateFhirToHl7`, which would otherwise throw `FhirValidationError` on the same input.
+
+## Text and delimiters
+
+Text that holds a delimiter is escaped when a message is written (`&` becomes `\T\`, `|`
+becomes `\F\`, a line break becomes `\.br\`), and read back when a message is translated to
+FHIR. `parseHl7Message` returns fields as they are written, without unescaping them.
+
+`PID-3` lists every `Patient.identifier` except the SSN and driver's licence, which have
+their own fields. Its assigning authority holds `assigner.display` and `system`, as an OID
+(`ISO`), a UUID (`GUID`) or a URI (`URI`).

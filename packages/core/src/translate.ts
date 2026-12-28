@@ -1,5 +1,6 @@
 import { parseHl7Message } from "./hl7/parser.js";
 import { serializeHl7Message } from "./hl7/serializer.js";
+import { unescapeHl7Text } from "./hl7/escape.js";
 import type { Bundle, FhirResource } from "./fhir/types.js";
 import { FhirValidationError } from "./fhir/types.js";
 import { hl7ToFhirByMessageType, fhirToHl7ByResourceType } from "./mapping/registry.js";
@@ -25,7 +26,7 @@ export function translateHl7ToFhir(rawHl7: string): TranslationResult {
   const message = parseHl7Message(rawHl7);
   const { bundle, trail } = hl7ToFhirByMessageType(message);
   return {
-    translated: JSON.stringify(bundle, null, 2),
+    translated: JSON.stringify(bundle, (_key, value: unknown) => (typeof value === "string" ? unescapeHl7Text(value, message.delimiters) : value), 2),
     mappings: trail.mappings,
     warnings: trail.warnings,
   };

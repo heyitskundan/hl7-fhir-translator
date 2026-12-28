@@ -163,6 +163,24 @@ export function cweToCodeableConcept(f: Hl7Field | undefined): CodeableConcept |
   return { coding: [{ code, display }], text: display };
 }
 
+/** The HL7 Table 0396 name of a FHIR code system, for CWE.3. */
+const CODING_SYSTEM_NAMES: Partial<Record<string, string>> = {
+  "http://loinc.org": "LN",
+  "http://snomed.info/sct": "SCT",
+  "http://www.nlm.nih.gov/research/umls/rxnorm": "RXNORM",
+  "http://hl7.org/fhir/sid/icd-10": "I10",
+  "http://hl7.org/fhir/sid/icd-10-cm": "I10C",
+  "http://fdasis.nlm.nih.gov": "UNII",
+};
+
+/** The first coding of a CodeableConcept -> CWE components: code, name, and coding system where Table 0396 has it. A concept without a code gives its text alone. */
+export function codeableConceptToCwe(concept: CodeableConcept | undefined): [string, string, string] | undefined {
+  const coding = concept?.coding?.[0];
+  if (coding?.code) return [coding.code, coding.display ?? "", CODING_SYSTEM_NAMES[coding.system ?? ""] ?? ""];
+  const text = concept?.text ?? coding?.display;
+  return text ? ["", text, ""] : undefined;
+}
+
 /** CWE/CE -> a bare FHIR Coding (no CodeableConcept wrapper), for fields that map directly to a `Coding` rather than a `CodeableConcept`. */
 export function cweToCoding(f: Hl7Field | undefined): Coding | undefined {
   const code = comp(f, 1);

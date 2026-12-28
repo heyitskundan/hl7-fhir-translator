@@ -1,5 +1,5 @@
 import { findSegment, findSegments, getComponent, getField } from "../hl7/parser.js";
-import { field, segment } from "../hl7/serializer.js";
+import { field, repeated, segment, subcomponents } from "../hl7/serializer.js";
 import { DEFAULT_DELIMITERS, type Hl7Field, type Hl7Message, type Hl7Segment } from "../hl7/types.js";
 import type {
   Account,
@@ -9,6 +9,7 @@ import type {
   Condition,
   Coverage,
   Encounter,
+  Identifier,
   Location,
   MessageHeader,
   Organization,
@@ -101,6 +102,20 @@ const TRIGGER_FOR_STATUS: Partial<Record<string, string>> = {
   "entered-in-error": "A11",
 };
 
+/** The triggers `MessageHeader.eventCoding` can ask for, with the message structure each one uses (MSH-9.3). */
+const STRUCTURE_FOR_TRIGGER: Partial<Record<string, string>> = {
+  A01: "ADT_A01",
+  A02: "ADT_A02",
+  A04: "ADT_A01",
+  A05: "ADT_A05",
+  A06: "ADT_A06",
+  A08: "ADT_A01",
+  A09: "ADT_A09",
+  A11: "ADT_A09",
+  A28: "ADT_A05",
+  A31: "ADT_A05",
+};
+
 function triggerForStatus(status: Encounter["status"] | undefined): string {
   return (status && TRIGGER_FOR_STATUS[status]) ?? "A01";
 }
@@ -150,7 +165,8 @@ export function buildPatientFromPid(pid: Hl7Segment, trail: MappingTrail, id = "
   const zip = getComponent(pid, 11, 5);
   const country = getComponent(pid, 11, 6);
   if (street || city) {
-    patient.address = [{ line: street ? [street] : undefined, city, state, postalCode: zip, country }];
+    const line = [street, getComponent(pid, 11, 2)].filter((part): part is string => !!part);
+    patient.address = [{ line: line.length > 0 ? line : undefined, city, state, postalCode: zip, country }];
     trail.add("PID-11", "Patient.address[0]", [street, city, state, zip].filter(Boolean).join(", "));
   }
 
@@ -204,14 +220,25 @@ export function buildPatientFromPid(pid: Hl7Segment, trail: MappingTrail, id = "
   return patient;
 }
 
+/** Identifier -> CX. The assigning authority (CX.4) holds the assigner's name, and the identifier's `system` as an OID, GUID or URI. */
+function identifierToCx(identifier: Identifier, value: string): Hl7Field {
+  const system = identifier.system ?? "";
+  const namespace = identifier.assigner?.display ?? (system.startsWith("urn:hl7v2:") ? decodeURIComponent(system.slice("urn:hl7v2:".length)) : "");
+  let universal: string[] = [];
+  if (system.startsWith("urn:oid:")) universal = [system.slice("urn:oid:".length), "ISO"];
+  else if (system.startsWith("urn:uuid:")) universal = [system.slice("urn:uuid:".length), "GUID"];
+  else if (system && !system.startsWith("urn:hl7v2:")) universal = [system, "URI"];
+  return field(value, "", "", subcomponents(namespace, ...universal), identifier.type?.coding?.[0]?.code ?? "MR");
+}
+
 /** Shared Patient -> PID field mapping, reused by every FHIR-to-HL7v2 direction. */
 export function buildPidFieldsFromPatient(patient: Patient, trail: MappingTrail): Record<number, Hl7Field> {
   const pidFields: Record<number, Hl7Field> = {};
-  const identifier = patient.identifier?.[0];
-  const idTypeCode = identifier?.type?.coding?.[0]?.code ?? "MR";
-  if (identifier?.value) {
-    pidFields[3] = field(identifier.value, "", "", identifier.assigner?.display ?? "", idTypeCode);
-    trail.add("Patient.identifier[0].value", "PID-3", identifier.value);
+  const identifiers = (patient.identifier ?? []).flatMap((identifier, i) => (identifier.value ? [{ identifier, i, value: identifier.value }] : []));
+  const listed = identifiers.filter(({ identifier, i }) => i === 0 || !["SS", "DL"].includes(identifier.type?.coding?.[0]?.code ?? ""));
+  if (listed.length > 0) {
+    pidFields[3] = repeated(...listed.map(({ identifier, value }) => identifierToCx(identifier, value)));
+    for (const { i, value } of listed) trail.add(`Patient.identifier[${i}].value`, "PID-3", value);
   }
   const name = patient.name?.[0];
   if (name) {
@@ -230,7 +257,7 @@ export function buildPidFieldsFromPatient(patient: Patient, trail: MappingTrail)
   }
   const addr = patient.address?.[0];
   if (addr) {
-    pidFields[11] = field(addr.line?.[0] ?? "", "", addr.city ?? "", addr.state ?? "", addr.postalCode ?? "", addr.country ?? "");
+    pidFields[11] = field(addr.line?.[0] ?? "", addr.line?.[1] ?? "", addr.city ?? "", addr.state ?? "", addr.postalCode ?? "", addr.country ?? "");
     trail.add("Patient.address[0]", "PID-11", [addr.line?.[0], addr.city, addr.state, addr.postalCode].filter(Boolean).join(", "));
   }
   if (patient.telecom?.[0]?.value) {
@@ -770,14 +797,17 @@ export function fhirToAdt(bundle: Bundle): { message: Hl7Message; trail: Mapping
   // An Account resource only ever comes from an MRG segment (see mrg.ts), so its presence
   // is a firmer trigger signal than Encounter.status — A40 (merge patient) overrides
   // whatever triggerForStatus would otherwise pick.
-  const messageTypeTrigger = hasAccount ? "A40" : triggerForStatus(encounter?.status);
+  const messageHeader = bundle.entry.find((e) => e.resource.resourceType === "MessageHeader")?.resource as MessageHeader | undefined;
+  const requested = messageHeader?.eventCoding?.code;
+  const structure = !hasAccount && requested ? STRUCTURE_FOR_TRIGGER[requested] : undefined;
+  const messageTypeTrigger = hasAccount ? "A40" : structure && requested ? requested : triggerForStatus(encounter?.status);
 
   const delimiters = DEFAULT_DELIMITERS;
-  const controlId = nextMessageControlId();
-  const now = nowHl7DateTime();
+  const controlId = bundle.identifier?.value ?? nextMessageControlId();
+  const now = fhirDateTimeToHl7(bundle.timestamp) ?? nowHl7DateTime();
 
-  const messageHeader = bundle.entry.find((e) => e.resource.resourceType === "MessageHeader")?.resource as MessageHeader | undefined;
   const msh = buildMsh(trail, "ADT", messageTypeTrigger, controlId, now, messageHeader);
+  if (structure) msh.fields[9] = field("ADT", messageTypeTrigger, structure);
   const sft = buildSft(trail, messageHeader);
   const msa = buildMsa(trail, messageHeader);
 
@@ -807,6 +837,8 @@ export function fhirToAdt(bundle: Bundle): { message: Hl7Message; trail: Mapping
     segments.push(buildPv1FromEncounter(encounter, practitioners, trail));
     const pv2 = buildPv2FromEncounter(encounter, trail);
     if (pv2) segments.push(pv2);
+  } else if (structure) {
+    segments.push(segment("PV1", { 1: field("1"), 2: field("N") }));
   } else {
     trail.warn("No Encounter resource in the bundle — PV1 segment omitted");
   }

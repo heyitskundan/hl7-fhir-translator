@@ -14,7 +14,7 @@ import { findSegments, getComponent, getField } from "../hl7/parser.js";
 import { field, segment } from "../hl7/serializer.js";
 import type { Hl7Field, Hl7Message, Hl7Segment } from "../hl7/types.js";
 import type { Condition, Encounter, Patient, Practitioner } from "../fhir/types.js";
-import { cweToCodeableConcept, eiToIdentifier } from "./datatypes.js";
+import { codeableConceptToCwe, cweToCodeableConcept, eiToIdentifier } from "./datatypes.js";
 import { fhirDateTimeToHl7, hl7DateTimeToFhir, type MappingTrail, practitionerFromNameParts, resolvePractitionerName } from "./common.js";
 
 const VERIFICATION_STATUS_SYSTEM = "http://terminology.hl7.org/CodeSystem/condition-ver-status";
@@ -143,7 +143,7 @@ export function conditionsToDg1(
 
     const coding = condition.code?.coding?.[0];
     if (coding?.code) {
-      fields[3] = field(coding.code, coding.display ?? "");
+      fields[3] = field(...(codeableConceptToCwe(condition.code) ?? []));
       trail.add("Condition.code", "DG1-3", coding.code);
     }
     if (condition.code?.text) {

@@ -1,6 +1,6 @@
 import type { Mapping } from "../types.js";
 import { findSegment, getComponent, getField } from "../hl7/parser.js";
-import { field, segment } from "../hl7/serializer.js";
+import { encodingCharacters, field, segment } from "../hl7/serializer.js";
 import type { Hl7Field, Hl7Message, Hl7Segment } from "../hl7/types.js";
 import type { Location, MessageHeader, Practitioner, Provenance, Reference } from "../fhir/types.js";
 import { xcnToNameParts } from "./datatypes.js";
@@ -98,24 +98,27 @@ export function fhirEncounterClassToHl7(code: string | undefined): string {
   return PATIENT_CLASS_FHIR_TO_HL7[code] ?? "I";
 }
 
-/** HL7 DTM (YYYYMMDD or YYYYMMDDHHmmss) -> FHIR date/dateTime. */
+/** HL7 DTM (YYYYMMDD or YYYYMMDDHHmmss, with or without a zone) -> FHIR date/dateTime. A time without a zone is read as UTC. */
 export function hl7DateTimeToFhir(value: string | undefined): string | undefined {
   if (!value) return undefined;
-  const m = /^(\d{4})(\d{2})(\d{2})(?:(\d{2})(\d{2})(\d{2})?)?/.exec(value);
+  const partial = /^(\d{4})(\d{2})?$/.exec(value);
+  if (partial) return partial.slice(1).filter(Boolean).join("-");
+  const m = /^(\d{4})(\d{2})(\d{2})(?:(\d{2})(\d{2})(\d{2})?(?:\.\d+)?(?:([+-]\d{2})(\d{2}))?)?/.exec(value);
   if (!m) return undefined;
-  const [, y, mo, d, h, mi, s] = m;
+  const [, y, mo, d, h, mi, s, zoneHours, zoneMinutes] = m;
   if (h === undefined) return `${y}-${mo}-${d}`;
-  return `${y}-${mo}-${d}T${h}:${mi}:${s ?? "00"}Z`;
+  return `${y}-${mo}-${d}T${h}:${mi}:${s ?? "00"}${zoneHours ? `${zoneHours}:${zoneMinutes}` : "Z"}`;
 }
 
-/** FHIR date/dateTime -> HL7 DTM. */
+/** FHIR date/dateTime -> HL7 DTM. A numeric offset is kept as the DTM zone, and `Z` is written without one. */
 export function fhirDateTimeToHl7(value: string | undefined): string | undefined {
   if (!value) return undefined;
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2}))?/.exec(value);
+  if (/^\d{4}(-\d{2})?$/.test(value)) return value.replace("-", "");
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:([+-]\d{2}):(\d{2}))?)?/.exec(value);
   if (!m) return undefined;
-  const [, y, mo, d, h, mi, s] = m;
+  const [, y, mo, d, h, mi, s, zoneHours, zoneMinutes] = m;
   if (h === undefined) return `${y}${mo}${d}`;
-  return `${y}${mo}${d}${h}${mi}${s ?? "00"}`;
+  return `${y}${mo}${d}${h}${mi}${s ?? "00"}${zoneHours ? `${zoneHours}${zoneMinutes}` : ""}`;
 }
 
 /** Combines an XPN given (PID-5.2) and middle (PID-5.3) name component into FHIR's `HumanName.given[]`; returns undefined rather than an empty array when both are absent. */
@@ -141,10 +144,9 @@ export function nowHl7DateTime(): string {
 /**
  * Builds the MSH segment shared by every FHIR->HL7v2 mapper: HL7 2.5, and the given
  * category^trigger in MSH-9. `messageHeader`, when supplied, provides real `MSH-3`/`MSH-5`
- * (source/destination application names) instead of the synthesized "FHIR-TRANSLATOR"/
- * "HL7FHIR" defaults — `MSH-4`/`MSH-6` (facility) stay synthesized either way, since this
- * package doesn't model a facility-level FHIR resource. Also records the Bundle.type ->
- * MSH-9 mapping.
+ * (source/destination application names) and `MSH-4`/`MSH-6` (the `display` of `sender` and
+ * `destination[0].receiver`) instead of the synthesized defaults. Also records the
+ * Bundle.type -> MSH-9 mapping.
  */
 export function buildMsh(
   trail: MappingTrail,
@@ -156,12 +158,14 @@ export function buildMsh(
 ): Hl7Segment {
   const sourceName = messageHeader?.source.name;
   const destinationName = messageHeader?.destination?.[0]?.name;
+  const sendingFacility = messageHeader?.sender?.display;
+  const receivingFacility = messageHeader?.destination?.[0]?.receiver?.display;
   const msh = segment("MSH", {
-    2: field("^~\\&"),
+    2: encodingCharacters(),
     3: field(sourceName ?? "FHIR-TRANSLATOR"),
-    4: field("HL7FHIR"),
+    4: field(sendingFacility ?? "HL7FHIR"),
     5: field(destinationName ?? "HIS"),
-    6: field("HOSP"),
+    6: field(receivingFacility ?? "HOSP"),
     7: field(now),
     9: field(category, trigger),
     10: field(controlId),
@@ -170,6 +174,8 @@ export function buildMsh(
   });
   if (sourceName) trail.add("MessageHeader.source.name", "MSH-3", sourceName);
   if (destinationName) trail.add("MessageHeader.destination[0].name", "MSH-5", destinationName);
+  if (sendingFacility) trail.add("MessageHeader.sender.display", "MSH-4", sendingFacility);
+  if (receivingFacility) trail.add("MessageHeader.destination[0].receiver.display", "MSH-6", receivingFacility);
   trail.add("Bundle.type", "MSH-9", `${category}^${trigger}`);
   return msh;
 }

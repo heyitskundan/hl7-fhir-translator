@@ -21,7 +21,7 @@ import { findSegments, getComponent, getField } from "../hl7/parser.js";
 import { field, segment } from "../hl7/serializer.js";
 import type { Hl7Field, Hl7Message, Hl7Segment } from "../hl7/types.js";
 import type { AllergyIntolerance, Patient } from "../fhir/types.js";
-import { cweToCodeableConcept, cxToIdentifier } from "./datatypes.js";
+import { codeableConceptToCwe, cweToCodeableConcept, cxToIdentifier } from "./datatypes.js";
 import { fhirDateTimeToHl7, hl7DateTimeToFhir, type MappingTrail } from "./common.js";
 import { lookupVocabulary, reverseLookupVocabulary } from "./vocabulary.js";
 
@@ -103,10 +103,10 @@ export function allergyIntolerancesToAl1(allergies: AllergyIntolerance[], trail:
       }
     }
 
-    const coding = allergy.code?.coding?.[0];
-    if (coding?.code) {
-      fields[3] = field(coding.code, coding.display ?? "");
-      trail.add("AllergyIntolerance.code", "AL1-3", coding.code);
+    const allergen = codeableConceptToCwe(allergy.code);
+    if (allergen) {
+      fields[3] = field(...allergen);
+      trail.add("AllergyIntolerance.code", "AL1-3", allergen[0] || allergen[1]);
     }
 
     if (allergy.criticality) {
@@ -193,10 +193,10 @@ export function allergyIntolerancesToIam(allergies: AllergyIntolerance[], trail:
       trail.add("AllergyIntolerance.identifier[0]", "IAM-7", allergy.identifier[0].value);
     }
 
-    const coding = allergy.code?.coding?.[0];
-    if (coding?.code) {
-      fields[3] = field(coding.code, coding.display ?? "");
-      trail.add("AllergyIntolerance.code", "IAM-3", coding.code);
+    const allergen = codeableConceptToCwe(allergy.code);
+    if (allergen) {
+      fields[3] = field(...allergen);
+      trail.add("AllergyIntolerance.code", "IAM-3", allergen[0] || allergen[1]);
     }
 
     const manifestationText = allergy.reaction?.[0]?.manifestation?.[0]?.text;

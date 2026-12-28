@@ -1,4 +1,5 @@
-import type { Hl7Delimiters, Hl7Field, Hl7Message, Hl7Segment } from "./types.js";
+import { DEFAULT_DELIMITERS, type Hl7Delimiters, type Hl7Field, type Hl7Message, type Hl7Segment } from "./types.js";
+import { escapeHl7Text } from "./escape.js";
 
 function serializeField(field: Hl7Field, delimiters: Hl7Delimiters): string {
   return field.reps.map((rep) => rep.join(delimiters.component)).join(delimiters.repetition);
@@ -19,13 +20,40 @@ export function serializeHl7Message(message: Hl7Message): string {
   return message.segments.map((segment) => serializeSegment(segment, message.delimiters)).join("\r");
 }
 
-/** Builds a field from plain string components (single repetition). Empty trailing components are trimmed. */
-export function field(...components: (string | undefined)[]): Hl7Field {
-  const values = components.map((c) => c ?? "");
-  while (values.length > 1 && values[values.length - 1] === "") {
-    values.pop();
-  }
+/** A component made of subcomponents, for `field`. Empty trailing subcomponents are trimmed. */
+export function subcomponents(...parts: (string | undefined)[]): { subcomponents: string[] } {
+  return { subcomponents: trimEnd(parts.map((part) => part ?? "")) };
+}
+
+function trimEnd(values: string[]): string[] {
+  const kept = [...values];
+  while (kept.length > 1 && kept[kept.length - 1] === "") kept.pop();
+  return kept;
+}
+
+/**
+ * Builds a field from plain text components (single repetition). Text holding a delimiter
+ * is escaped (`&` becomes `\T\`). Empty trailing components are trimmed.
+ */
+export function field(...components: (string | { subcomponents: string[] } | undefined)[]): Hl7Field {
+  const values = trimEnd(
+    components.map((c) =>
+      typeof c === "object" ? c.subcomponents.map((s) => escapeHl7Text(s)).join(DEFAULT_DELIMITERS.subcomponent) : escapeHl7Text(c ?? ""),
+    ),
+  );
   return { raw: values.join("^"), reps: [values] };
+}
+
+/** Joins fields into one field with a repetition for each. */
+export function repeated(...fields: Hl7Field[]): Hl7Field {
+  return { raw: fields.map((f) => f.raw).join("~"), reps: fields.flatMap((f) => f.reps) };
+}
+
+/** MSH-2, the one field whose delimiters are its value. */
+export function encodingCharacters(): Hl7Field {
+  const { component, repetition, escape, subcomponent } = DEFAULT_DELIMITERS;
+  const raw = `${component}${repetition}${escape}${subcomponent}`;
+  return { raw, reps: [[raw]] };
 }
 
 /** A blank field, used by `segment` to fill any index between 1 and the highest field passed in that wasn't explicitly given a value. */

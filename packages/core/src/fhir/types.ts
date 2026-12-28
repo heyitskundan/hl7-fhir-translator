@@ -336,7 +336,10 @@ export interface MessageHeader {
   meta?: Meta;
   eventCoding?: Coding;
   source: { name?: string; endpoint: string; version?: string; software?: string };
-  destination?: { name?: string; endpoint: string }[];
+  /** The sending facility (`MSH-4`), by `display`. */
+  sender?: Reference;
+  /** `receiver.display` is the receiving facility (`MSH-6`). */
+  destination?: { name?: string; endpoint: string; receiver?: Reference }[];
   response?: { identifier?: string; code: "ok" | "transient-error" | "fatal-error" };
 }
 
@@ -560,6 +563,10 @@ export interface BundleEntry {
 export interface Bundle {
   resourceType: "Bundle";
   type: "collection" | "message";
+  /** `value` becomes the message control ID (`MSH-10`). */
+  identifier?: Identifier;
+  /** When the message was made (`MSH-7`). */
+  timestamp?: string;
   entry: BundleEntry[];
 }
 
