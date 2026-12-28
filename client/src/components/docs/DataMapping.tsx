@@ -128,27 +128,27 @@ const MESSAGE_TYPE_SECTIONS: MessageTypeSection[] = [
   {
     id: "oru",
     title: "ORU^R01 → DiagnosticReport + Observation[]",
-    description: "Reads `MSH`, `PID` (mapping above), one `OBR` panel, one or more `OBX` results.",
+    description: "Reads `MSH`, `PID` (mapping above), one or more `OBR` panels, one or more `OBX` results.",
     tables: [
       {
         thirdColumn: "notes",
         rows: [
-          { hl7: "OBR-4.1 / .2", fhir: "DiagnosticReport.code.coding[0]", note: 'System = LOINC; panel name e.g. "CBC"' },
+          { hl7: "OBR-4.1 / .2", fhir: "DiagnosticReport.code.coding[0]", note: 'System from OBR-4.3; panel name e.g. "CBC"' },
           { hl7: "OBR-7", fhir: "DiagnosticReport.effectiveDateTime", note: "Collection date-time" },
           { hl7: "OBX-3.1 / .2", fhir: "Observation[i].code.coding[0]", note: "Required — a missing OBX-3 is skipped with a warning" },
           {
             hl7: "OBX-2 + OBX-5",
-            fhir: "Observation[i].valueQuantity / valueString",
-            note: "Numeric (NM) → valueQuantity, else valueString",
+            fhir: "Observation[i].valueQuantity / valueCodeableConcept / valueString",
+            note: "NM, SN → valueQuantity; CE, CWE → valueCodeableConcept; else valueString",
           },
           { hl7: "OBX-6", fhir: "Observation[i].valueQuantity.unit", note: "Only alongside valueQuantity" },
-          { hl7: "OBX-7", fhir: "Observation[i].referenceRange[0]", note: '"13.5-17.5" → { low, high }' },
+          { hl7: "OBX-7", fhir: "Observation[i].referenceRange[0]", note: '"13.5-17.5" → { low, high }, "<5.0" → { text }' },
           { hl7: "OBX-8", fhir: "Observation[i].interpretation[0]", note: "System = v3-ObservationInterpretation" },
         ],
       },
     ],
     footnote:
-      "`DiagnosticReport.status` and each `Observation.status` are always `final`. A message with zero OBX segments throws `FhirValidationError`.",
+      "Statuses come from `OBR-25` and `OBX-11`. A message with zero OBX segments throws `FhirValidationError`.",
   },
   {
     id: "orm",

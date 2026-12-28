@@ -173,6 +173,29 @@ const CODING_SYSTEM_NAMES: Partial<Record<string, string>> = {
   "http://fdasis.nlm.nih.gov": "UNII",
 };
 
+const CODING_SYSTEM_URIS = new Map(Object.entries(CODING_SYSTEM_NAMES).map(([uri, name]) => [name, uri]));
+const LOINC_CODE = /^\d{1,7}-\d$/;
+
+/** The FHIR system of a CWE's code: from its HL7 Table 0396 name, or LOINC for a code of that shape without a name. A local code has none. */
+function codingSystemUri(name: string | undefined, code: string): string | undefined {
+  if (name) return CODING_SYSTEM_URIS.get(name.toUpperCase());
+  return LOINC_CODE.test(code) ? "http://loinc.org" : undefined;
+}
+
+/** CWE/CE -> a CodeableConcept that keeps each code's system: the main code (1-3), the alternate one (4-6), and the original text (9). */
+export function cweToSystemCodeableConcept(f: Hl7Field | undefined): CodeableConcept | undefined {
+  const coding = [1, 4].flatMap((n): Coding[] => {
+    const code = comp(f, n);
+    if (!code) return [];
+    const system = codingSystemUri(comp(f, n + 2), code);
+    const display = comp(f, n + 1);
+    return [{ ...(system ? { system } : {}), code, ...(display ? { display } : {}) }];
+  });
+  const text = comp(f, 9) ?? comp(f, 2) ?? comp(f, 5);
+  if (coding.length === 0 && !text) return undefined;
+  return { ...(coding.length > 0 ? { coding } : {}), ...(text ? { text } : {}) };
+}
+
 /** The first coding of a CodeableConcept -> CWE components: code, name, and coding system where Table 0396 has it. A concept without a code gives its text alone. */
 export function codeableConceptToCwe(concept: CodeableConcept | undefined): [string, string, string] | undefined {
   const coding = concept?.coding?.[0];

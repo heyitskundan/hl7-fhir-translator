@@ -76,6 +76,7 @@ export interface Period {
 /** A measured value with its unit. */
 export interface Quantity {
   value?: number;
+  comparator?: "<" | "<=" | ">=" | ">";
   unit?: string;
   system?: string;
   code?: string;
@@ -133,13 +134,15 @@ export interface Observation {
   resourceType: "Observation";
   id?: string;
   meta?: Meta;
-  status: "final" | "preliminary" | "amended" | "corrected" | "entered-in-error" | "cancelled" | "unknown";
+  status: "registered" | "final" | "preliminary" | "amended" | "corrected" | "entered-in-error" | "cancelled" | "unknown";
   code: CodeableConcept;
   subject?: Reference;
   effectiveDateTime?: string;
   valueQuantity?: Quantity;
+  valueCodeableConcept?: CodeableConcept;
   valueString?: string;
-  referenceRange?: Range[];
+  /** `text` holds a range that is not two plain numbers, such as `<5.0`. */
+  referenceRange?: (Range & { text?: string })[];
   interpretation?: CodeableConcept[];
   method?: CodeableConcept;
   bodySite?: CodeableConcept;

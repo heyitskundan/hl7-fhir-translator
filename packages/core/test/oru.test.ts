@@ -314,3 +314,65 @@ describe("OBR-2/3/8/22/24/25 -> DiagnosticReport.identifier/.effectivePeriod.end
     expect(obrLine).toMatch(/\|F$/);
   });
 });
+
+describe("ORU^R01 values, codes and panels", () => {
+  const HEAD = ["MSH|^~\\&|LIS|LAB|HIS|HOSP|20240101130000||ORU^R01|MSG002|P|2.5", "PID|1||MRN12345^^^HOSP^MR||Doe^John^A||19800515|M"];
+  const read = (...segments: string[]) => JSON.parse(translateHl7ToFhir([...HEAD, ...segments].join("\r")).translated) as Bundle;
+  const ofType = <T>(bundle: Bundle, type: string) =>
+    bundle.entry.filter((e) => e.resource.resourceType === type).map((e) => e.resource as unknown as T);
+  const OBR = "OBR|1|ORD001|LAB001|57021-8^CBC^LN";
+  const result = (obx: string) => ofType<Observation>(read(OBR, obx), "Observation")[0]!;
+
+  it.each([
+    ["NM||14.5|g/dL", { valueQuantity: { value: 14.5, unit: "g/dL" } }],
+    ["NM||14.5|g/dL^gram per deciliter^UCUM", { valueQuantity: { value: 14.5, unit: "g/dL" } }],
+    ["NM||pending", { valueString: "pending" }],
+    ["SN||<^5|mg/L", { valueQuantity: { value: 5, comparator: "<", unit: "mg/L" } }],
+    ["SN||^1^:^128", { valueString: "1:128" }],
+    ["CWE||260385009^Negative^SCT", { valueCodeableConcept: { coding: [{ system: "http://snomed.info/sct", code: "260385009", display: "Negative" }], text: "Negative" } }],
+    ["ST||A \\T\\ B", { valueString: "A & B" }],
+    ["TX||First line~Second line", { valueString: "First line\nSecond line" }],
+  ])("reads the value %s", (value, expected) => {
+    const [type, , ...rest] = value.split("|");
+    expect(result(`OBX|1|${type}|718-7^Hemoglobin^LN||${rest.join("|")}`)).toMatchObject(expected);
+  });
+
+  it("names a code's system only when the message or the code shows it", () => {
+    const systemsOf = (id: string) => result(`OBX|1|NM|${id}||1`).code.coding?.map((coding) => coding.system);
+    expect(systemsOf("718-7^Hemoglobin")).toEqual(["http://loinc.org"]);
+    expect(systemsOf("HGB^Hemoglobin")).toEqual([undefined]);
+    expect(systemsOf("HGB^Hemoglobin^99LAB")).toEqual([undefined]);
+    expect(systemsOf("HGB^Hemoglobin^L^718-7^Hemoglobin^LN")).toEqual([undefined, "http://loinc.org"]);
+  });
+
+  it("never reads an unfinished or unknown status as final", () => {
+    const statusOf = (code: string) => result(`OBX|1|NM|718-7^Hemoglobin^LN||1|||||${""}|${code}`).status;
+    expect(["I", "R", "S", "N", "U"].map(statusOf)).toEqual(["registered", "preliminary", "preliminary", "unknown", "final"]);
+  });
+
+  it("keeps a range that is not two numbers as text, and every flag", () => {
+    const observation = result("OBX|1|NM|1988-5^CRP^LN||12|mg/L|<5.0|H~A|||F");
+    expect(observation.referenceRange).toEqual([{ text: "<5.0" }]);
+    expect(observation.interpretation?.map((i) => i.coding?.[0]?.code)).toEqual(["H", "A"]);
+  });
+
+  it("gives each panel its own report and results, both ways", () => {
+    const bundle = read(
+      OBR,
+      "OBX|1|NM|718-7^Hemoglobin^LN||14.5|g/dL|||||F",
+      "OBX|2|NM|4544-3^Hematocrit^LN||42|%|||||F",
+      "OBR|2|ORD002|LAB002|LIP^Lipids^L",
+      "OBX|1|SN|2093-3^Cholesterol^LN||>^300|mg/dL|<200|H|||F",
+    );
+    const reports = ofType<DiagnosticReport>(bundle, "DiagnosticReport");
+    expect(reports.map((report) => report.result?.length)).toEqual([2, 1]);
+    const ids = ofType<Observation>(bundle, "Observation").map((o) => o.id);
+    expect(new Set(ids).size).toBe(3);
+    expect(reports[1]?.result?.[0]?.reference).toBe(`Observation/${ids[2]}`);
+
+    const lines = translateFhirToHl7(JSON.stringify(bundle)).translated.split("\r").slice(-5);
+    expect(lines.map((line) => line.split("|").slice(0, 2).join("|"))).toEqual(["OBR|1", "OBX|1", "OBX|2", "OBR|2", "OBX|3"]);
+    expect(lines[3]).toContain("|LIP^Lipids");
+    expect(lines[4]).toContain("OBX|3|SN|2093-3^Cholesterol^LN||>^300|mg/dL|<200|H");
+  });
+});

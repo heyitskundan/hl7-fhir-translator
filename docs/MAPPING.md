@@ -424,16 +424,16 @@ A field with no FHIR-side value is omitted from the output entirely (HL7v2
 trailing/embedded empty fields), never padded with placeholder text. Additional
 synthesized fields, since FHIR has no equivalent:
 
-| HL7v2 field         | Value                                                       | Notes                                                                                                                                                                                                          |
-| ------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `MSH-2`             | `^~\&`                                                      | Standard encoding characters                                                                                                                                                                                   |
-| `MSH-3`–`MSH-6`     | `MessageHeader` names, else `FHIR-TRANSLATOR` / `HL7FHIR` / `HIS` / `HOSP`              | Synthetic sending/receiving application+facility                                                                                                                                                               |
-| `MSH-7`             | `Bundle.timestamp` in ADT, else the current UTC time                                       | Message creation time                                                                                                                                                                                          |
-| `MSH-9`             | `MessageHeader.eventCoding` when it names an ADT patient event, else `ADT^A01`, `A05`, or `A11`                                  | Inverse of the forward table's status row: `planned`→`A05`, `entered-in-error`→`A11`, anything else→`A01` (no signal in a bare Patient/Encounter to distinguish `A01`/`A02`/`A06`/`A08`/`A09` from each other) |
-| `MSH-10`            | `Bundle.identifier.value` in ADT, else generated (`TRX<timestamp><counter>`)            |                                                                                                                                                                                                                |
-| `MSH-11` / `MSH-12` | `P` / `2.5`                                                 | Processing ID, version ID                                                                                                                                                                                      |
-| `EVN-1`             | Same trigger as `MSH-9`                                     | e.g. `A05` if `Encounter.status` was `planned`                                                                                                                                                                 |
-| `EVN-2`             | `Encounter.period.start` if present, else current timestamp |                                                                                                                                                                                                                |
+| HL7v2 field         | Value                                                                                           | Notes                                                                                                                                                                                                          |
+| ------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MSH-2`             | `^~\&`                                                                                          | Standard encoding characters                                                                                                                                                                                   |
+| `MSH-3`–`MSH-6`     | `MessageHeader` names, else `FHIR-TRANSLATOR` / `HL7FHIR` / `HIS` / `HOSP`                      | Synthetic sending/receiving application+facility                                                                                                                                                               |
+| `MSH-7`             | `Bundle.timestamp` in ADT, else the current UTC time                                            | Message creation time                                                                                                                                                                                          |
+| `MSH-9`             | `MessageHeader.eventCoding` when it names an ADT patient event, else `ADT^A01`, `A05`, or `A11` | Inverse of the forward table's status row: `planned`→`A05`, `entered-in-error`→`A11`, anything else→`A01` (no signal in a bare Patient/Encounter to distinguish `A01`/`A02`/`A06`/`A08`/`A09` from each other) |
+| `MSH-10`            | `Bundle.identifier.value` in ADT, else generated (`TRX<timestamp><counter>`)                    |                                                                                                                                                                                                                |
+| `MSH-11` / `MSH-12` | `P` / `2.5`                                                                                     | Processing ID, version ID                                                                                                                                                                                      |
+| `EVN-1`             | Same trigger as `MSH-9`                                                                         | e.g. `A05` if `Encounter.status` was `planned`                                                                                                                                                                 |
+| `EVN-2`             | `Encounter.period.start` if present, else current timestamp                                     |                                                                                                                                                                                                                |
 
 ### Not mapped
 
@@ -1107,8 +1107,8 @@ a trailing `MessageHeader`):
 
 ## ORU^R01 (unsolicited lab result)
 
-**Segments read**: `MSH`, `PID`, `OBR` (one panel), `OBX` (one or more results), `NTE` (zero or more, each attached to the `OBX` it immediately follows)
-**Resources produced**: `Patient`, `DiagnosticReport`, one `Observation` per `OBX`,
+**Segments read**: `MSH`, `PID`, `OBR` (one or more panels), `OBX` (one or more results), `NTE` (zero or more, each attached to the `OBX` it immediately follows)
+**Resources produced**: `Patient`, one `DiagnosticReport` per `OBR`, one `Observation` per `OBX`,
 `MessageHeader` (from `MSH`, always produced)
 
 ### Forward: HL7v2 → FHIR
@@ -1131,39 +1131,38 @@ a trailing `MessageHeader`):
 
 Panel- and result-level fields:
 
-| HL7v2 field       | FHIR path                                                                        | Notes                                                                                                                                                                                                                           |
-| ----------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `OBR-2.1`         | `DiagnosticReport.identifier[0]`                                                 | Placer order number; `identifier[0].type.coding[0].code` is hardcoded to `PLAC`                                                                                                                                                 |
-| `OBR-3.1`         | `DiagnosticReport.identifier[1]`                                                 | Filler order number; `identifier[1].type.coding[0].code` is hardcoded to `FILL`                                                                                                                                                 |
-| `OBR-4.1`         | `DiagnosticReport.code.coding[0].code`                                           | System = LOINC                                                                                                                                                                                                                  |
-| `OBR-4.2`         | `DiagnosticReport.code.coding[0].display` and `.text`                            | Panel name, e.g. "CBC"                                                                                                                                                                                                          |
-| `OBR-7`           | `DiagnosticReport.effectiveDateTime`                                             | Observation/collection date-time; or `.effectivePeriod.start` when `OBR-8` (end) is also present                                                                                                                                |
-| `OBR-8`           | `DiagnosticReport.effectivePeriod.end`                                           | Only set alongside `OBR-7`; without a start, an end alone isn't mapped                                                                                                                                                          |
-| `OBR-22`          | `DiagnosticReport.issued`                                                        | Results report/status change date-time                                                                                                                                                                                          |
-| `OBR-24`          | `DiagnosticReport.category[0].coding[0].code`                                    | Diagnostic service section id (ID datatype — no display component)                                                                                                                                                              |
-| `OBR-25`          | `DiagnosticReport.status`                                                        | HL7 Table 0123 → `http://hl7.org/fhir/diagnostic-report-status` (`O`/`I`/`S`→`registered`, `P`→`preliminary`, `C`→`corrected`, `R`→`partial`, `F`→`final`, `X`→`cancelled`); falls back to `final` when absent or unmapped      |
-| `OBX-1`           | `Observation[i].id` suffix                                                       | Set ID, used to generate a stable `observation-<n>` id                                                                                                                                                                          |
-| `OBX-3.1`         | `Observation[i].code.coding[0].code`                                             | System = LOINC; **required** — an `OBX` missing `OBX-3` is skipped with a warning, not defaulted                                                                                                                                |
-| `OBX-3.2`         | `Observation[i].code.coding[0].display` and `.text`                              |                                                                                                                                                                                                                                 |
-| `OBX-2` + `OBX-5` | `Observation[i].valueQuantity` (if `OBX-2` = `NM`) or `.valueString` (otherwise) | Numeric values are parsed with `Number()`                                                                                                                                                                                       |
-| `OBX-6`           | `Observation[i].valueQuantity.unit`                                              | Only set alongside `valueQuantity`                                                                                                                                                                                              |
-| `OBX-7`           | `Observation[i].referenceRange[0]`                                               | Parsed from a `"low-high"` numeric string, e.g. `"13.5-17.5"` → `{ low: {value: 13.5}, high: {value: 17.5} }`; non-numeric ranges are left unmapped                                                                             |
-| `OBX-8`           | `Observation[i].interpretation[0].coding[0].code`                                | System = v3-ObservationInterpretation                                                                                                                                                                                           |
-| `OBX-14`          | `Observation[i].effectiveDateTime`                                               |                                                                                                                                                                                                                                 |
-| `OBX-11`          | `Observation[i].status`                                                          | HL7 Table 0085 → `http://hl7.org/fhir/observation-status` (`A`→amended, `C`→corrected, `D`/`W`→entered-in-error, `F`→final, `P`→preliminary, `X`→cancelled); falls back to `final` when absent or unmapped                      |
-| `OBX-17`          | `Observation[i].method`                                                          | CE/CWE — observation method                                                                                                                                                                                                     |
-| `OBX-20`          | `Observation[i].bodySite`                                                        | CE/CWE — observation site                                                                                                                                                                                                       |
-| `OBX-21`          | `Observation[i].identifier[0]`                                                   | EI — observation instance identifier                                                                                                                                                                                            |
-| `OBX-29`          | `Observation[i].category[0]`                                                     | CE/CWE — observation type                                                                                                                                                                                                       |
-| `NTE-3`           | `Observation[i].note[].text`                                                     | One entry per `NTE` segment immediately following that `OBX`, in message order — an `NTE` annotates the `OBX` right before it, not the whole message (unlike `NTE` on `ORM`/`OML`, which annotates the single `ServiceRequest`) |
-| `NTE-6`           | `Observation[i].note[].time`                                                     | Only set alongside `NTE-3`                                                                                                                                                                                                      |
-| `MSH-3`           | `MessageHeader.source.name`                                                      | Sending application; endpoint synthesized as `urn:hl7v2:<name>`                                                                                                                                                                 |
-| `MSH-5`           | `MessageHeader.destination[0].name`                                              | Receiving application, synthesized the same way                                                                                                                                                                                 |
-| `MSH-9`           | `MessageHeader.eventCoding`                                                      | Trigger event code/display                                                                                                                                                                                                      |
+| HL7v2 field       | FHIR path                                                                                                                          | Notes                                                                                                                                                                                                                           |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `OBR-2.1`         | `DiagnosticReport.identifier[0]`                                                                                                   | Placer order number; `identifier[0].type.coding[0].code` is hardcoded to `PLAC`                                                                                                                                                 |
+| `OBR-3.1`         | `DiagnosticReport.identifier[1]`                                                                                                   | Filler order number; `identifier[1].type.coding[0].code` is hardcoded to `FILL`                                                                                                                                                 |
+| `OBR-4`           | `DiagnosticReport.code`                                                                                                            | Coded like `OBX-3`                                                                                                                                                                                                              |
+| `OBR-7`           | `DiagnosticReport.effectiveDateTime`                                                                                               | Observation/collection date-time; or `.effectivePeriod.start` when `OBR-8` (end) is also present                                                                                                                                |
+| `OBR-8`           | `DiagnosticReport.effectivePeriod.end`                                                                                             | Only set alongside `OBR-7`; without a start, an end alone isn't mapped                                                                                                                                                          |
+| `OBR-22`          | `DiagnosticReport.issued`                                                                                                          | Results report/status change date-time                                                                                                                                                                                          |
+| `OBR-24`          | `DiagnosticReport.category[0].coding[0].code`                                                                                      | Diagnostic service section id (ID datatype — no display component)                                                                                                                                                              |
+| `OBR-25`          | `DiagnosticReport.status`                                                                                                          | HL7 Table 0123 → `http://hl7.org/fhir/diagnostic-report-status` (`O`/`I`/`S`→`registered`, `P`→`preliminary`, `C`→`corrected`, `R`→`partial`, `F`→`final`, `X`→`cancelled`); falls back to `final` when absent or unmapped      |
+| `OBX-1`           | `Observation[i].id` suffix                                                                                                         | With more than one `OBR`, the position in the message is used instead, because `OBX-1` starts again                                                                                                                             |
+| `OBX-3.1`–`.3`    | `Observation[i].code.coding[0]`                                                                                                    | System from component 3 (`LN`, `SCT`, `RXNORM`, `I10`, `I10C`, `UNII`), or LOINC when it is empty and the code has the LOINC form. A local code has no system. **Required**: an `OBX` missing `OBX-3` is skipped with a warning |
+| `OBX-3.4`–`.6`    | `Observation[i].code.coding[1]`                                                                                                    | Alternate code, read the same way                                                                                                                                                                                               |
+| `OBX-2` + `OBX-5` | `.valueQuantity` (`NM`, and `SN` with one number), `.valueCodeableConcept` (`CE`, `CWE`, `CNE`, `CF`) or `.valueString` (the rest) | An `NM` that is not a number is kept as text                                                                                                                                                                                    |
+| `OBX-6`           | `Observation[i].valueQuantity.unit`                                                                                                | Only set alongside `valueQuantity`                                                                                                                                                                                              |
+| `OBX-7`           | `Observation[i].referenceRange[0]`                                                                                                 | `"13.5-17.5"` → `{ low, high }`; anything else, e.g. `"<5.0"`, → `{ text }`                                                                                                                                                     |
+| `OBX-8`           | `Observation[i].interpretation[]`                                                                                                  | One per repetition; system = v3-ObservationInterpretation                                                                                                                                                                       |
+| `OBX-14`          | `Observation[i].effectiveDateTime`                                                                                                 |                                                                                                                                                                                                                                 |
+| `OBX-11`          | `Observation[i].status`                                                                                                            | HL7 Table 0085: `A`→amended, `C`→corrected, `D`/`W`→entered-in-error, `F`/`U`→final, `P`/`R`/`S`→preliminary, `I`→registered, `X`→cancelled; empty → final, any other → unknown                                                 |
+| `OBX-17`          | `Observation[i].method`                                                                                                            | CE/CWE — observation method                                                                                                                                                                                                     |
+| `OBX-20`          | `Observation[i].bodySite`                                                                                                          | CE/CWE — observation site                                                                                                                                                                                                       |
+| `OBX-21`          | `Observation[i].identifier[0]`                                                                                                     | EI — observation instance identifier                                                                                                                                                                                            |
+| `OBX-29`          | `Observation[i].category[0]`                                                                                                       | CE/CWE — observation type                                                                                                                                                                                                       |
+| `NTE-3`           | `Observation[i].note[].text`                                                                                                       | One entry per `NTE` segment immediately following that `OBX`, in message order — an `NTE` annotates the `OBX` right before it, not the whole message (unlike `NTE` on `ORM`/`OML`, which annotates the single `ServiceRequest`) |
+| `NTE-6`           | `Observation[i].note[].time`                                                                                                       | Only set alongside `NTE-3`                                                                                                                                                                                                      |
+| `MSH-3`           | `MessageHeader.source.name`                                                                                                        | Sending application; endpoint synthesized as `urn:hl7v2:<name>`                                                                                                                                                                 |
+| `MSH-5`           | `MessageHeader.destination[0].name`                                                                                                | Receiving application, synthesized the same way                                                                                                                                                                                 |
+| `MSH-9`           | `MessageHeader.eventCoding`                                                                                                        | Trigger event code/display                                                                                                                                                                                                      |
 
-`DiagnosticReport.status` is always `final` (this package doesn't map `OBR-25`, only
-`OBX-11` per-Observation). `DiagnosticReport.result[]` is populated with a `Reference` to
-every `Observation` produced from the message, in `OBX` order.
+`DiagnosticReport.result[]` references the `Observation` of every `OBX` after its `OBR`, up
+to the next `OBR`. On the way back, each report gives an `OBR` followed by the `OBX` of the
+observations it references.
 
 ### Reverse: FHIR → HL7v2
 
@@ -1189,20 +1188,19 @@ Panel- and result-level fields:
 | ------------------------------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------------- |
 | `DiagnosticReport.identifier[0]`                              | `OBR-2`     | Written only when `type.coding[0].code` is `PLAC`                                                           |
 | `DiagnosticReport.identifier[1]`                              | `OBR-3`     | Written only when `type.coding[0].code` is `FILL`                                                           |
-| `DiagnosticReport.code.coding[0].code`                        | `OBR-4.1`   | System component is hardcoded to `LN` on the way out (LOINC)                                                |
-| `DiagnosticReport.code.coding[0].display`                     | `OBR-4.2`   |                                                                                                             |
+| `DiagnosticReport.code`                                       | `OBR-4`     | Component 3 is the HL7 Table 0396 name of the system, or empty                                              |
 | `DiagnosticReport.effectiveDateTime`/`.effectivePeriod.start` | `OBR-7`     |                                                                                                             |
 | `DiagnosticReport.effectivePeriod.end`                        | `OBR-8`     | Only written when `effectivePeriod.start` is also present                                                   |
 | `DiagnosticReport.issued`                                     | `OBR-22`    |                                                                                                             |
 | `DiagnosticReport.category[0].coding[0].code`                 | `OBR-24`    |                                                                                                             |
 | `DiagnosticReport.status`                                     | `OBR-25`    | Inverse of the forward table's HL7 Table 0123 lookup; only written when the status has a known reverse code |
 | _(loop index)_                                                | `OBX-1`     | Written sequentially from 1 for each `Observation`, regardless of the source `Observation.id`               |
-| `Observation[i].code.coding[0].code`                          | `OBX-3.1`   | System component hardcoded to `LN`                                                                          |
-| `Observation[i].code.coding[0].display`                       | `OBX-3.2`   |                                                                                                             |
-| `Observation[i].valueQuantity.value`                          | `OBX-5`     | Also sets `OBX-2` to `NM`                                                                                   |
+| `Observation[i].code`                                         | `OBX-3`     | Written like `OBR-4`                                                                                        |
+| `Observation[i].valueQuantity.value`                          | `OBX-5`     | `OBX-2` is `NM`, or `SN` when there is a `comparator`                                                       |
+| `Observation[i].valueCodeableConcept`                         | `OBX-5`     | `OBX-2` is `CWE`                                                                                            |
 | `Observation[i].valueQuantity.unit`                           | `OBX-6`     | Only written alongside `valueQuantity`                                                                      |
 | `Observation[i].valueString`                                  | `OBX-5`     | Used only when `valueQuantity` is absent; sets `OBX-2` to `ST` instead                                      |
-| `Observation[i].referenceRange[0]`                            | `OBX-7`     | Written back as `"low-high"`, e.g. `{ low: {value: 13.5}, high: {value: 17.5} }` → `"13.5-17.5"`            |
+| `Observation[i].referenceRange[0]`                            | `OBX-7`     | `"low-high"`, or `text`                                                                                     |
 | `Observation[i].interpretation[0].coding[0].code`             | `OBX-8`     |                                                                                                             |
 | `Observation[i].effectiveDateTime`                            | `OBX-14`    |                                                                                                             |
 | `Observation[i].status`                                       | `OBX-11`    | Inverse of the forward table's HL7 Table 0085 lookup; falls back to `F` when unmapped                       |
@@ -2105,12 +2103,12 @@ the IG's own map and aren't implemented.
 
 Patient fields follow the same `PID` table as `ADT^A01` above. Merge fields:
 
-| HL7v2 field | FHIR path             | Notes                                                                                                                     |
-| ----------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `MRG-3`     | `Account.identifier[0]` | Prior patient account number (CX), the retired identity now folded into `PID`'s patient                                    |
-| `MSH-3`     | `MessageHeader.source.name` | Sending application; endpoint synthesized as `urn:hl7v2:<name>`                                                        |
-| `MSH-5`     | `MessageHeader.destination[0].name` | Receiving application, synthesized the same way                                                                |
-| `MSH-9`     | `MessageHeader.eventCoding` | Trigger event code/display                                                                                              |
+| HL7v2 field | FHIR path                           | Notes                                                                                   |
+| ----------- | ----------------------------------- | --------------------------------------------------------------------------------------- |
+| `MRG-3`     | `Account.identifier[0]`             | Prior patient account number (CX), the retired identity now folded into `PID`'s patient |
+| `MSH-3`     | `MessageHeader.source.name`         | Sending application; endpoint synthesized as `urn:hl7v2:<name>`                         |
+| `MSH-5`     | `MessageHeader.destination[0].name` | Receiving application, synthesized the same way                                         |
+| `MSH-9`     | `MessageHeader.eventCoding`         | Trigger event code/display                                                              |
 
 `Account.status` is always `"unknown"` — `MRG` carries no status signal, and the IG's own
 mapping notes the prior account may already be active or inactive with nothing here to
@@ -2120,9 +2118,9 @@ built from this message's `PID`), not a second `Patient` for the retired identit
 
 ### Reverse: FHIR → HL7v2
 
-| FHIR path                | HL7v2 field | Notes                                                    |
-| ------------------------- | ----------- | --------------------------------------------------------- |
-| `Account.identifier[0]`   | `MRG-3`     |                                                           |
+| FHIR path               | HL7v2 field | Notes |
+| ----------------------- | ----------- | ----- |
+| `Account.identifier[0]` | `MRG-3`     |       |
 
 `MSH-9`/`EVN-1` are always written as `A40` when the bundle contains an `Account` resource —
 this is also how the reverse router (`registry.ts`) distinguishes an `A40` bundle from a
@@ -2158,7 +2156,13 @@ Output (`translateHl7ToFhir` — a 3-entry Bundle: `Patient`, `Account`, `Messag
       "resource": {
         "resourceType": "Patient",
         "id": "patient-1",
-        "identifier": [{ "value": "MRN12345", "assigner": { "display": "HOSP" }, "type": { "coding": [{ "system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "MR" }] } }],
+        "identifier": [
+          {
+            "value": "MRN12345",
+            "assigner": { "display": "HOSP" },
+            "type": { "coding": [{ "system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "MR" }] }
+          }
+        ],
         "name": [{ "family": "Doe", "given": ["John", "A"] }],
         "birthDate": "1980-05-15",
         "gender": "male"
@@ -2203,30 +2207,30 @@ to MedicationRequest Map" (`ConceptMap-segment-rxo-to-medicationrequest.html` /
 
 Patient fields follow the same `PID` table as `ADT^A01` above. Order fields:
 
-| HL7v2 field | FHIR path                                                                | Notes                                                                                      |
-| ----------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| `ORC-1`     | `MedicationRequest.status`                                                | `NW`→`active`, `CA`→`cancelled`, `CM`→`completed`; else `active`                            |
-| `RXO-1`     | `Medication.code`                                                          | Requested give code, referenced from `MedicationRequest.medicationReference`                |
-| `RXO-2`     | `MedicationRequest.dosageInstruction[0].doseAndRate[0].doseRange.low`      | Requested give amount — minimum                                                              |
-| `RXO-3`     | `MedicationRequest.dosageInstruction[0].doseAndRate[0].doseRange.high`     | Requested give amount — maximum                                                              |
-| `RXO-4`     | `...doseRange.low/.high.code` (or `.unit`)                                 | Give amount units; coded when `RXO-4.1`/`.3` are valued, else free-text unit                  |
-| `RXO-5`     | `Medication.form`                                                          | Requested dosage form                                                                        |
-| `RXO-9`     | `MedicationRequest.substitution.allowedCodeableConcept`                   | Allow substitutions                                                                          |
-| `RXO-11`    | `MedicationRequest.dispenseRequest.quantity.value`                         | Requested dispense amount                                                                    |
-| `RXO-12`    | `MedicationRequest.dispenseRequest.quantity.code`/`.unit`                  | Dispense amount units                                                                        |
-| `RXO-13`    | `MedicationRequest.dispenseRequest.numberOfRepeatsAllowed`                 | Number of refills                                                                             |
-| `RXO-14`    | `MedicationRequest.requester.display`                                     | Ordering provider's DEA number — a display-only Reference, since RXO-14 carries no name      |
-| `RXO-18`    | `Medication.ingredient[0].strength.numerator.value`                       | Requested give strength                                                                      |
-| `RXO-19`    | `...strength.numerator.code`/`.unit`                                      | Strength units                                                                                |
-| `RXO-25`    | `Medication.ingredient[0].strength.denominator.value`                     | Requested drug strength volume                                                                |
-| `RXO-26`    | `...strength.denominator.code`/`.unit`                                    | Strength volume units                                                                         |
-| `RXR-1`     | `MedicationRequest.dosageInstruction[0].route`                             | HL7 Table 0161 → `v3-RouteOfAdministration`, via `table-hl70161-to-route-of-administration`   |
-| `RXR-2`     | `MedicationRequest.dosageInstruction[0].site`                              | Administration site                                                                           |
-| `RXR-4`     | `MedicationRequest.dosageInstruction[0].method`                            | Administration method                                                                         |
-| `RXR-5`     | `MedicationRequest.dosageInstruction[0].additionalInstruction[0]`          | Routing instruction                                                                           |
-| `MSH-3`     | `MessageHeader.source.name`                                                | Sending application; endpoint synthesized as `urn:hl7v2:<name>`                              |
-| `MSH-5`     | `MessageHeader.destination[0].name`                                        | Receiving application, synthesized the same way                                              |
-| `MSH-9`     | `MessageHeader.eventCoding`                                                | Trigger event code/display                                                                   |
+| HL7v2 field | FHIR path                                                              | Notes                                                                                       |
+| ----------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `ORC-1`     | `MedicationRequest.status`                                             | `NW`→`active`, `CA`→`cancelled`, `CM`→`completed`; else `active`                            |
+| `RXO-1`     | `Medication.code`                                                      | Requested give code, referenced from `MedicationRequest.medicationReference`                |
+| `RXO-2`     | `MedicationRequest.dosageInstruction[0].doseAndRate[0].doseRange.low`  | Requested give amount — minimum                                                             |
+| `RXO-3`     | `MedicationRequest.dosageInstruction[0].doseAndRate[0].doseRange.high` | Requested give amount — maximum                                                             |
+| `RXO-4`     | `...doseRange.low/.high.code` (or `.unit`)                             | Give amount units; coded when `RXO-4.1`/`.3` are valued, else free-text unit                |
+| `RXO-5`     | `Medication.form`                                                      | Requested dosage form                                                                       |
+| `RXO-9`     | `MedicationRequest.substitution.allowedCodeableConcept`                | Allow substitutions                                                                         |
+| `RXO-11`    | `MedicationRequest.dispenseRequest.quantity.value`                     | Requested dispense amount                                                                   |
+| `RXO-12`    | `MedicationRequest.dispenseRequest.quantity.code`/`.unit`              | Dispense amount units                                                                       |
+| `RXO-13`    | `MedicationRequest.dispenseRequest.numberOfRepeatsAllowed`             | Number of refills                                                                           |
+| `RXO-14`    | `MedicationRequest.requester.display`                                  | Ordering provider's DEA number — a display-only Reference, since RXO-14 carries no name     |
+| `RXO-18`    | `Medication.ingredient[0].strength.numerator.value`                    | Requested give strength                                                                     |
+| `RXO-19`    | `...strength.numerator.code`/`.unit`                                   | Strength units                                                                              |
+| `RXO-25`    | `Medication.ingredient[0].strength.denominator.value`                  | Requested drug strength volume                                                              |
+| `RXO-26`    | `...strength.denominator.code`/`.unit`                                 | Strength volume units                                                                       |
+| `RXR-1`     | `MedicationRequest.dosageInstruction[0].route`                         | HL7 Table 0161 → `v3-RouteOfAdministration`, via `table-hl70161-to-route-of-administration` |
+| `RXR-2`     | `MedicationRequest.dosageInstruction[0].site`                          | Administration site                                                                         |
+| `RXR-4`     | `MedicationRequest.dosageInstruction[0].method`                        | Administration method                                                                       |
+| `RXR-5`     | `MedicationRequest.dosageInstruction[0].additionalInstruction[0]`      | Routing instruction                                                                         |
+| `MSH-3`     | `MessageHeader.source.name`                                            | Sending application; endpoint synthesized as `urn:hl7v2:<name>`                             |
+| `MSH-5`     | `MessageHeader.destination[0].name`                                    | Receiving application, synthesized the same way                                             |
+| `MSH-9`     | `MessageHeader.eventCoding`                                            | Trigger event code/display                                                                  |
 
 `MedicationRequest.intent` is always `order`. RXO fields the IG itself marks "No mapping"
 (`RXO-6`/`7`/`8`/`10`/`15`/`16`/`17`/`20`/`21`/`22`/`24`, `RXO-27` through `RXO-36`) are
@@ -2240,18 +2244,18 @@ IG's own map.
 
 ### Reverse: FHIR → HL7v2
 
-| FHIR path                                                  | HL7v2 field | Notes                                                        |
-| ------------------------------------------------------------ | ----------- | --------------------------------------------------------------- |
-| `MedicationRequest.status`                                  | `ORC-1`     | Inverse of the forward table                                    |
-| `Medication.code`                                            | `RXO-1`     |                                                                  |
-| `...doseAndRate[0].doseRange.low`/`.high`                    | `RXO-2`/`RXO-3` |                                                             |
-| `Medication.form`                                            | `RXO-5`     |                                                                  |
-| `MedicationRequest.substitution.allowedCodeableConcept`      | `RXO-9`     |                                                                  |
-| `MedicationRequest.dispenseRequest.quantity`                 | `RXO-11`/`RXO-12` |                                                            |
-| `MedicationRequest.dispenseRequest.numberOfRepeatsAllowed`   | `RXO-13`    |                                                                  |
-| `MedicationRequest.requester.display`                        | `RXO-14`    |                                                                  |
-| `Medication.ingredient[0].strength.numerator`/`.denominator` | `RXO-18`/`19`/`25`/`26` |                                                |
-| `MedicationRequest.dosageInstruction[0].route`               | `RXR-1`     | Only written when the FHIR code has a known reverse HL7 code     |
+| FHIR path                                                    | HL7v2 field             | Notes                                                                        |
+| ------------------------------------------------------------ | ----------------------- | ---------------------------------------------------------------------------- |
+| `MedicationRequest.status`                                   | `ORC-1`                 | Inverse of the forward table                                                 |
+| `Medication.code`                                            | `RXO-1`                 |                                                                              |
+| `...doseAndRate[0].doseRange.low`/`.high`                    | `RXO-2`/`RXO-3`         |                                                                              |
+| `Medication.form`                                            | `RXO-5`                 |                                                                              |
+| `MedicationRequest.substitution.allowedCodeableConcept`      | `RXO-9`                 |                                                                              |
+| `MedicationRequest.dispenseRequest.quantity`                 | `RXO-11`/`RXO-12`       |                                                                              |
+| `MedicationRequest.dispenseRequest.numberOfRepeatsAllowed`   | `RXO-13`                |                                                                              |
+| `MedicationRequest.requester.display`                        | `RXO-14`                |                                                                              |
+| `Medication.ingredient[0].strength.numerator`/`.denominator` | `RXO-18`/`19`/`25`/`26` |                                                                              |
+| `MedicationRequest.dosageInstruction[0].route`               | `RXR-1`                 | Only written when the FHIR code has a known reverse HL7 code                 |
 | `...site`/`.method`/`.additionalInstruction[0]`              | `RXR-2`/`RXR-4`/`RXR-5` | `RXR` is omitted entirely when none of route/site/method/instruction are set |
 
 `MSH`/`PID` synthesis follows the same rules as `ADT`'s reverse table above.
@@ -2286,7 +2290,13 @@ Output (`translateHl7ToFhir` — a 4-entry Bundle: `Patient`, `Medication`,
       "resource": {
         "resourceType": "Patient",
         "id": "patient-1",
-        "identifier": [{ "value": "MRN12345", "assigner": { "display": "HOSP" }, "type": { "coding": [{ "system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "MR" }] } }],
+        "identifier": [
+          {
+            "value": "MRN12345",
+            "assigner": { "display": "HOSP" },
+            "type": { "coding": [{ "system": "http://terminology.hl7.org/CodeSystem/v2-0203", "code": "MR" }] }
+          }
+        ],
         "name": [{ "family": "Doe", "given": ["John", "A"] }],
         "birthDate": "1980-05-15",
         "gender": "male",
@@ -2320,9 +2330,14 @@ Output (`translateHl7ToFhir` — a 4-entry Bundle: `Patient`, `Medication`,
         "dosageInstruction": [
           {
             "doseAndRate": [
-              { "type": { "coding": [{ "code": "ordered" }] }, "doseRange": { "low": { "value": 10, "code": "mg" }, "high": { "value": 20, "code": "mg" } } }
+              {
+                "type": { "coding": [{ "code": "ordered" }] },
+                "doseRange": { "low": { "value": 10, "code": "mg" }, "high": { "value": 20, "code": "mg" } }
+              }
             ],
-            "route": { "coding": [{ "system": "http://terminology.hl7.org/CodeSystem/v3-RouteOfAdministration", "code": "PO", "display": "Oral" }] },
+            "route": {
+              "coding": [{ "system": "http://terminology.hl7.org/CodeSystem/v3-RouteOfAdministration", "code": "PO", "display": "Oral" }]
+            },
             "site": { "coding": [{ "code": "LA", "display": "Left Arm" }], "text": "Left Arm" },
             "method": { "coding": [{ "code": "IVPUSH", "display": "IV Push" }], "text": "IV Push" },
             "additionalInstruction": [{ "coding": [{ "code": "INST", "display": "Take with food" }], "text": "Take with food" }]
@@ -2355,16 +2370,16 @@ already carries the segment rather than being tied to one message type.
 
 ### Forward: HL7v2 → FHIR
 
-| HL7v2 field | FHIR path                                     | Notes                                                                                             |
-| ----------- | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `SFT-2`     | `MessageHeader.source.version`                | Software certified version/release number                                                          |
-| `SFT-3`     | `MessageHeader.source.software`               | Software product name                                                                              |
-| `MSA-1`     | `MessageHeader.response.code`                 | HL70008 → FHIR response-code, via `table-hl70008-to-messageheader-response-code`                    |
-| `MSA-2`     | `MessageHeader.response.identifier`           | Acknowledged message's control ID (only read when `MSA-1` maps to a known response code)            |
-| `IAM-3`     | `AllergyIntolerance.code`                     | Allergen code                                                                                        |
-| `IAM-5`     | `AllergyIntolerance.reaction[0].manifestation[0].text` | Reaction description                                                                        |
-| `IAM-7`     | `AllergyIntolerance.identifier[0]`            | The signal that distinguishes an `IAM`-sourced `AllergyIntolerance` from an `AL1`-sourced one on the reverse direction |
-| `IAM-11`    | `AllergyIntolerance.onsetDateTime`             |                                                                                                       |
+| HL7v2 field | FHIR path                                              | Notes                                                                                                                  |
+| ----------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
+| `SFT-2`     | `MessageHeader.source.version`                         | Software certified version/release number                                                                              |
+| `SFT-3`     | `MessageHeader.source.software`                        | Software product name                                                                                                  |
+| `MSA-1`     | `MessageHeader.response.code`                          | HL70008 → FHIR response-code, via `table-hl70008-to-messageheader-response-code`                                       |
+| `MSA-2`     | `MessageHeader.response.identifier`                    | Acknowledged message's control ID (only read when `MSA-1` maps to a known response code)                               |
+| `IAM-3`     | `AllergyIntolerance.code`                              | Allergen code                                                                                                          |
+| `IAM-5`     | `AllergyIntolerance.reaction[0].manifestation[0].text` | Reaction description                                                                                                   |
+| `IAM-7`     | `AllergyIntolerance.identifier[0]`                     | The signal that distinguishes an `IAM`-sourced `AllergyIntolerance` from an `AL1`-sourced one on the reverse direction |
+| `IAM-11`    | `AllergyIntolerance.onsetDateTime`                     |                                                                                                                        |
 
 More detail on each segment:
 
